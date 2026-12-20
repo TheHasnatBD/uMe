@@ -1,0 +1,404 @@
+name: uMe Multiplatform Build & Deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_web:
+        description: "Build Web (Kotlin/Wasm release)"
+        type: boolean
+        default: true
+      deploy_web:
+        description: "Deploy Web to Cloudflare Pages"
+        type: boolean
+        default: true
+      build_android:
+        description: "Build Android (Demo APK)"
+        type: boolean
+        default: false
+      build_desktop_linux:
+        description: "Build Desktop (Linux JAR)"
+        type: boolean
+        default: false
+      build_desktop_windows:
+        description: "Build Desktop (Windows JAR)"
+        type: boolean
+        default: false
+      build_ios:
+        description: "Build iOS (macOS Simulator check)"
+        type: boolean
+        default: false
+  push:
+    tags: [ "v*" ]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CLOUDFLARE_PROJECT_NAME: ume-web
+
+jobs:
+  # ───────────────────────────────────────────────────────────────────────────
+  # 1. Web (Kotlin/Wasm) Release Build + Cloudflare Pages Deploy
+  # ───────────────────────────────────────────────────────────────────────────
+  web:
+    name: Web (Wasm)
+    if: github.event_name == 'push' || inputs.build_web == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Cache Kotlin Toolchain & dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/JetBrains/Kotlin
+            ~/.konan
+          key: kotlin-linux-${{ hashFiles('kotlin', 'libs.versions.toml', '**/module.yaml') }}
+          restore-keys: |
+            kotlin-linux-
+
+      - name: Generate SupabaseCredentials.kt
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: |
+          TARGET="shared/src/com/lamidaz/ume/core/config/SupabaseCredentials.kt"
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_ANON_KEY" ]; then
+            echo "Secrets unavailable — using example template for compile check."
+            cp "${TARGET}.example" "$TARGET"
+          else
+            cat <<EOF > "$TARGET"
+          package com.lamidaz.ume.core.config
+
+          object SupabaseCredentials {
+              const val SUPABASE_URL = "${SUPABASE_URL}"
+              const val SUPABASE_ANON_KEY = "${SUPABASE_ANON_KEY}"
+          }
+          EOF
+          fi
+
+      - name: Build webApp (release)
+        run: |
+          chmod +x ./kotlin
+          ./kotlin build -m webApp -v release
+
+      - name: Prepare Cloudflare Pages bundle
+        run: |
+          DIST_DIR=$(find build/tasks -maxdepth 1 -type d -name '*_buildWasmJsAppWasmJsRelease' | head -n 1)
+          if [ -z "$DIST_DIR" ] || [ ! -f "$DIST_DIR/index.html" ]; then
+            echo "::error::Could not locate release webApp output directory."
+            ls -la build/tasks || true
+            exit 1
+          fi
+          rm -rf dist-web
+          mkdir -p dist-web
+          cp -r "$DIST_DIR"/. dist-web/
+          if [ -f webApp/resources/_headers ]; then
+            cp webApp/resources/_headers dist-web/_headers
+          fi
+          ls -lh dist-web
+
+      - name: Upload Web build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ume-web-wasm-release
+          path: dist-web
+          retention-days: 14
+
+      - name: Deploy to Cloudflare Pages
+        if: github.event_name == 'push' || inputs.deploy_web == true
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "Skipping Cloudflare Pages deploy: CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID secrets are not set yet."
+            exit 0
+          fi
+          if [ -z "$SUPABASE_URL" ]; then
+            echo "::warning::Skipping Cloudflare Pages deploy because SUPABASE_URL secret is not set."
+            exit 0
+          fi
+          npx --yes wrangler@3 pages deploy dist-web \
+            --project-name="${{ env.CLOUDFLARE_PROJECT_NAME }}" \
+            --branch="${GITHUB_REF_NAME}" \
+            --commit-dirty=true
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # 2. Android Demo APK Build
+  # ───────────────────────────────────────────────────────────────────────────
+  android:
+    name: Android (APK)
+    if: github.event_name == 'push' || inputs.build_android == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Cache Kotlin Toolchain & Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/JetBrains/Kotlin
+            ~/.gradle/caches
+          key: android-linux-${{ hashFiles('kotlin', 'libs.versions.toml', '**/module.yaml') }}
+          restore-keys: |
+            android-linux-
+
+      - name: Generate SupabaseCredentials.kt
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: |
+          TARGET="shared/src/com/lamidaz/ume/core/config/SupabaseCredentials.kt"
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_ANON_KEY" ]; then
+            echo "Secrets unavailable — using example template for compile check."
+            cp "${TARGET}.example" "$TARGET"
+          else
+            cat <<EOF > "$TARGET"
+          package com.lamidaz.ume.core.config
+
+          object SupabaseCredentials {
+              const val SUPABASE_URL = "${SUPABASE_URL}"
+              const val SUPABASE_ANON_KEY = "${SUPABASE_ANON_KEY}"
+          }
+          EOF
+          fi
+
+      - name: Build Android demo APK
+        run: |
+          chmod +x ./kotlin
+          ./kotlin build -m androidApp -v debug
+
+      - name: Collect APK
+        run: |
+          APK_PATH=$(find build/tasks/_androidApp_buildAndroidDebug -maxdepth 2 -name '*.apk' | head -n 1)
+          if [ -z "$APK_PATH" ]; then
+            APK_PATH=$(find build/tasks -name '*.apk' | head -n 1)
+          fi
+          if [ -z "$APK_PATH" ]; then
+            echo "::error::Could not locate built APK."
+            exit 1
+          fi
+          mkdir -p dist-android
+          cp "$APK_PATH" dist-android/uMe-demo-debug.apk
+          ls -lh dist-android
+
+      - name: Upload Android APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ume-android-demo-apk
+          path: dist-android/uMe-demo-debug.apk
+          retention-days: 14
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # 3. Desktop (Linux) Executable JAR Build
+  # ───────────────────────────────────────────────────────────────────────────
+  desktop-linux:
+    name: Desktop (Linux)
+    if: github.event_name == 'push' || inputs.build_desktop_linux == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Cache Kotlin Toolchain
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/JetBrains/Kotlin
+          key: kotlin-Linux-${{ hashFiles('kotlin', 'libs.versions.toml', '**/module.yaml') }}
+          restore-keys: |
+            kotlin-Linux-
+
+      - name: Generate SupabaseCredentials.kt
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: |
+          TARGET="shared/src/com/lamidaz/ume/core/config/SupabaseCredentials.kt"
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_ANON_KEY" ]; then
+            cp "${TARGET}.example" "$TARGET"
+          else
+            cat <<EOF > "$TARGET"
+          package com.lamidaz.ume.core.config
+
+          object SupabaseCredentials {
+              const val SUPABASE_URL = "${SUPABASE_URL}"
+              const val SUPABASE_ANON_KEY = "${SUPABASE_ANON_KEY}"
+          }
+          EOF
+          fi
+
+      - name: Package desktopApp executable JAR
+        run: |
+          chmod +x ./kotlin
+          ./kotlin package -m desktopApp -v release -f executable-jar
+          mkdir -p dist-desktop
+          JAR=$(find build/tasks -type f -path '*desktopApp*' -name '*executable*.jar' | head -n 1)
+          if [ -z "$JAR" ]; then
+            JAR=$(find build/tasks -type f -path '*desktopApp*' -name '*.jar' -printf '%s %p\n' | sort -nr | head -n 1 | cut -d' ' -f2-)
+          fi
+          if [ -z "$JAR" ]; then
+            echo "::error::Could not locate packaged desktopApp JAR."
+            find build/tasks -name '*.jar' | head -n 30
+            exit 1
+          fi
+          cp "$JAR" dist-desktop/uMe-desktop-Linux.jar
+          ls -lh dist-desktop
+
+      - name: Upload Desktop (Linux) artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ume-desktop-linux-jar
+          path: dist-desktop
+          retention-days: 14
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # 4. Desktop (Windows) Executable JAR Build
+  # ───────────────────────────────────────────────────────────────────────────
+  desktop-windows:
+    name: Desktop (Windows)
+    if: github.event_name == 'push' || inputs.build_desktop_windows == true
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Cache Kotlin Toolchain
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/JetBrains/Kotlin
+          key: kotlin-Windows-${{ hashFiles('kotlin', 'libs.versions.toml', '**/module.yaml') }}
+          restore-keys: |
+            kotlin-Windows-
+
+      - name: Generate SupabaseCredentials.kt
+        shell: pwsh
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: |
+          $target = "shared/src/com/lamidaz/ume/core/config/SupabaseCredentials.kt"
+          if ([string]::IsNullOrEmpty($env:SUPABASE_URL) -or [string]::IsNullOrEmpty($env:SUPABASE_ANON_KEY)) {
+            Copy-Item "$target.example" $target -Force
+          } else {
+            @"
+          package com.lamidaz.ume.core.config
+
+          object SupabaseCredentials {
+              const val SUPABASE_URL = "$($env:SUPABASE_URL)"
+              const val SUPABASE_ANON_KEY = "$($env:SUPABASE_ANON_KEY)"
+          }
+          "@ | Set-Content -Path $target -Encoding utf8
+          }
+
+      - name: Package desktopApp executable JAR
+        shell: pwsh
+        run: |
+          .\kotlin.bat package -m desktopApp -v release -f executable-jar
+          New-Item -ItemType Directory -Force -Path dist-desktop | Out-Null
+          $jar = Get-ChildItem -Path build/tasks -Recurse -Filter "*.jar" |
+            Where-Object { $_.FullName -match "desktopApp" -and $_.Name -match "executable" } |
+            Select-Object -First 1
+          if (-not $jar) {
+            $jar = Get-ChildItem -Path build/tasks -Recurse -Filter "*.jar" |
+              Where-Object { $_.FullName -match "desktopApp" } |
+              Sort-Object Length -Descending |
+              Select-Object -First 1
+          }
+          if (-not $jar) {
+            Write-Error "Could not locate packaged desktopApp JAR."
+            Get-ChildItem -Path build/tasks -Recurse -Filter "*.jar" | Select-Object -First 30 FullName
+            exit 1
+          }
+          Copy-Item $jar.FullName "dist-desktop/uMe-desktop-Windows.jar"
+          Get-ChildItem dist-desktop
+
+      - name: Upload Desktop (Windows) artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ume-desktop-windows-jar
+          path: dist-desktop
+          retention-days: 14
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # 5. iOS Unsigned Build Check (macOS)
+  # ───────────────────────────────────────────────────────────────────────────
+  ios:
+    name: iOS (Simulator Check)
+    if: github.event_name == 'push' || inputs.build_ios == true
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Cache Kotlin Toolchain & Konan
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/Library/Caches/JetBrains/Kotlin
+            ~/.cache/JetBrains/Kotlin
+            ~/.konan
+          key: kotlin-macos-${{ hashFiles('kotlin', 'libs.versions.toml', '**/module.yaml') }}
+          restore-keys: |
+            kotlin-macos-
+
+      - name: Generate SupabaseCredentials.kt
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: |
+          TARGET="shared/src/com/lamidaz/ume/core/config/SupabaseCredentials.kt"
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_ANON_KEY" ]; then
+            echo "Secrets unavailable — using example template for compile check."
+            cp "${TARGET}.example" "$TARGET"
+          else
+            cat <<EOF > "$TARGET"
+          package com.lamidaz.ume.core.config
+
+          object SupabaseCredentials {
+              const val SUPABASE_URL = "${SUPABASE_URL}"
+              const val SUPABASE_ANON_KEY = "${SUPABASE_ANON_KEY}"
+          }
+          EOF
+          fi
+
+      - name: Build iosApp (iosSimulatorArm64)
+        run: |
+          chmod +x ./kotlin
+          ./kotlin build -m iosApp -p iosSimulatorArm64
