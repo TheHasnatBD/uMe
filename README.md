@@ -29,11 +29,11 @@
 | Platform | Download | Details |
 | --- | --- | --- |
 | **Web (Live)** | [Open uMe Web](https://ume.abdullahalhasnat.workers.dev/) | Runs in modern Chrome, Firefox, Safari 18.2+ |
-| **Android (`.apk`)** | *Pending next workflow build* | Installable demo APK |
-| **Linux (`.deb`)** | *Pending next workflow build* | Ubuntu / Debian native installer (`amd64`) |
-| **Windows (`.msi`)** | *Pending next workflow build* | Windows native installer (`x64`) |
+| **Android (`.apk`)** | [Download `uMe-demo-debug.apk`](https://github.com/TheHasnatBD/uMe/releases/download/latest/uMe-demo-debug.apk) (25.6 MB) | Installable demo APK |
+| **Linux (`.deb`)** | [Download `uMe-linux-amd64.deb`](https://github.com/TheHasnatBD/uMe/releases/download/latest/uMe-linux-amd64.deb) (152.0 MB) | Ubuntu / Debian native installer (`amd64`) |
+| **Windows (`.msi`)** | [Download `uMe-windows-x64.msi`](https://github.com/TheHasnatBD/uMe/releases/download/latest/uMe-windows-x64.msi) (172.3 MB) | Windows native installer (`x64`) |
 
-<sub>Download links and file sizes update automatically via GitHub Actions after each build.</sub>
+<sub>Latest release: [latest](https://github.com/TheHasnatBD/uMe/releases/tag/latest) • Updated automatically by GitHub Actions on 2026-12-20 12:14 UTC</sub>
 <!-- UME-DOWNLOADS-END -->
 
 ---
