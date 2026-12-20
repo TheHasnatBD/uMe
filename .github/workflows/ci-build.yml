@@ -75,18 +75,13 @@ jobs:
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
         run: |
           TARGET="shared/src/com/lamidaz/ume/core/config/SupabaseCredentials.kt"
-          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_ANON_KEY" ]; then
+          CLEAN_URL=$(printf '%s' "$SUPABASE_URL" | tr -d '\r\n' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e 's/^"//' -e 's/"$//')
+          CLEAN_KEY=$(printf '%s' "$SUPABASE_ANON_KEY" | tr -d '\r\n' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e 's/^"//' -e 's/"$//')
+          if [ -z "$CLEAN_URL" ] || [ -z "$CLEAN_KEY" ]; then
             echo "Secrets unavailable — using example template for compile check."
             cp "${TARGET}.example" "$TARGET"
           else
-            cat <<EOF > "$TARGET"
-          package com.lamidaz.ume.core.config
-
-          object SupabaseCredentials {
-              const val SUPABASE_URL = "${SUPABASE_URL}"
-              const val SUPABASE_ANON_KEY = "${SUPABASE_ANON_KEY}"
-          }
-          EOF
+            printf 'package com.lamidaz.ume.core.config\n\nobject SupabaseCredentials {\n    const val SUPABASE_URL = "%s"\n    const val SUPABASE_ANON_KEY = "%s"\n}\n' "$CLEAN_URL" "$CLEAN_KEY" > "$TARGET"
           fi
 
       - name: Build webApp (release)
@@ -171,18 +166,13 @@ jobs:
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
         run: |
           TARGET="shared/src/com/lamidaz/ume/core/config/SupabaseCredentials.kt"
-          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_ANON_KEY" ]; then
+          CLEAN_URL=$(printf '%s' "$SUPABASE_URL" | tr -d '\r\n' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e 's/^"//' -e 's/"$//')
+          CLEAN_KEY=$(printf '%s' "$SUPABASE_ANON_KEY" | tr -d '\r\n' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e 's/^"//' -e 's/"$//')
+          if [ -z "$CLEAN_URL" ] || [ -z "$CLEAN_KEY" ]; then
             echo "Secrets unavailable — using example template for compile check."
             cp "${TARGET}.example" "$TARGET"
           else
-            cat <<EOF > "$TARGET"
-          package com.lamidaz.ume.core.config
-
-          object SupabaseCredentials {
-              const val SUPABASE_URL = "${SUPABASE_URL}"
-              const val SUPABASE_ANON_KEY = "${SUPABASE_ANON_KEY}"
-          }
-          EOF
+            printf 'package com.lamidaz.ume.core.config\n\nobject SupabaseCredentials {\n    const val SUPABASE_URL = "%s"\n    const val SUPABASE_ANON_KEY = "%s"\n}\n' "$CLEAN_URL" "$CLEAN_KEY" > "$TARGET"
           fi
 
       - name: Build Android demo APK
@@ -243,17 +233,13 @@ jobs:
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
         run: |
           TARGET="shared/src/com/lamidaz/ume/core/config/SupabaseCredentials.kt"
-          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_ANON_KEY" ]; then
+          CLEAN_URL=$(printf '%s' "$SUPABASE_URL" | tr -d '\r\n' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e 's/^"//' -e 's/"$//')
+          CLEAN_KEY=$(printf '%s' "$SUPABASE_ANON_KEY" | tr -d '\r\n' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e 's/^"//' -e 's/"$//')
+          if [ -z "$CLEAN_URL" ] || [ -z "$CLEAN_KEY" ]; then
+            echo "Secrets unavailable — using example template for compile check."
             cp "${TARGET}.example" "$TARGET"
           else
-            cat <<EOF > "$TARGET"
-          package com.lamidaz.ume.core.config
-
-          object SupabaseCredentials {
-              const val SUPABASE_URL = "${SUPABASE_URL}"
-              const val SUPABASE_ANON_KEY = "${SUPABASE_ANON_KEY}"
-          }
-          EOF
+            printf 'package com.lamidaz.ume.core.config\n\nobject SupabaseCredentials {\n    const val SUPABASE_URL = "%s"\n    const val SUPABASE_ANON_KEY = "%s"\n}\n' "$CLEAN_URL" "$CLEAN_KEY" > "$TARGET"
           fi
 
       - name: Package desktopApp executable JAR
@@ -313,17 +299,13 @@ jobs:
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
         run: |
           $target = "shared/src/com/lamidaz/ume/core/config/SupabaseCredentials.kt"
-          if ([string]::IsNullOrEmpty($env:SUPABASE_URL) -or [string]::IsNullOrEmpty($env:SUPABASE_ANON_KEY)) {
+          $cleanUrl = if ($null -ne $env:SUPABASE_URL) { $env:SUPABASE_URL.Replace("`r", "").Replace("`n", "").Trim().Trim('"') } else { "" }
+          $cleanKey = if ($null -ne $env:SUPABASE_ANON_KEY) { $env:SUPABASE_ANON_KEY.Replace("`r", "").Replace("`n", "").Trim().Trim('"') } else { "" }
+          if ([string]::IsNullOrEmpty($cleanUrl) -or [string]::IsNullOrEmpty($cleanKey)) {
             Copy-Item "$target.example" $target -Force
           } else {
-            @"
-          package com.lamidaz.ume.core.config
-
-          object SupabaseCredentials {
-              const val SUPABASE_URL = "$($env:SUPABASE_URL)"
-              const val SUPABASE_ANON_KEY = "$($env:SUPABASE_ANON_KEY)"
-          }
-          "@ | Set-Content -Path $target -Encoding utf8
+            $content = "package com.lamidaz.ume.core.config`n`nobject SupabaseCredentials {`n    const val SUPABASE_URL = `"$cleanUrl`"`n    const val SUPABASE_ANON_KEY = `"$cleanKey`"`n}`n"
+            [System.IO.File]::WriteAllText((Join-Path $PWD $target), $content, [System.Text.UTF8Encoding]::new($false))
           }
 
       - name: Package desktopApp executable JAR
@@ -384,18 +366,13 @@ jobs:
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
         run: |
           TARGET="shared/src/com/lamidaz/ume/core/config/SupabaseCredentials.kt"
-          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_ANON_KEY" ]; then
+          CLEAN_URL=$(printf '%s' "$SUPABASE_URL" | tr -d '\r\n' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e 's/^"//' -e 's/"$//')
+          CLEAN_KEY=$(printf '%s' "$SUPABASE_ANON_KEY" | tr -d '\r\n' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e 's/^"//' -e 's/"$//')
+          if [ -z "$CLEAN_URL" ] || [ -z "$CLEAN_KEY" ]; then
             echo "Secrets unavailable — using example template for compile check."
             cp "${TARGET}.example" "$TARGET"
           else
-            cat <<EOF > "$TARGET"
-          package com.lamidaz.ume.core.config
-
-          object SupabaseCredentials {
-              const val SUPABASE_URL = "${SUPABASE_URL}"
-              const val SUPABASE_ANON_KEY = "${SUPABASE_ANON_KEY}"
-          }
-          EOF
+            printf 'package com.lamidaz.ume.core.config\n\nobject SupabaseCredentials {\n    const val SUPABASE_URL = "%s"\n    const val SUPABASE_ANON_KEY = "%s"\n}\n' "$CLEAN_URL" "$CLEAN_KEY" > "$TARGET"
           fi
 
       - name: Build iosApp (iosSimulatorArm64)
