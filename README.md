@@ -13,7 +13,7 @@
     <img src="https://img.shields.io/badge/DI-Koin%204.2.2-F39C12?style=flat-square" alt="Koin" />
   </p>
   <p>
-    <a href="#about-ume">About</a> •
+    <a href="#downloads">Downloads</a> •
     <a href="#features">Features</a> •
     <a href="#supported-platforms">Platforms</a> •
     <a href="#getting-started">Getting Started</a> •
@@ -23,9 +23,18 @@
 
 ---
 
-## About uMe
+## Downloads
 
-**uMe** brings social feeds, private messaging, friend discovery, and media sharing together in a single shared Kotlin codebase. Designed with a clean, minimal interface and adaptive Material 3 layouts, uMe runs natively across **Android**, **Desktop (JVM)**, **iOS**, and **Web (Wasm)** while keeping user experiences fast, consistent, and responsive.
+<!-- UME-DOWNLOADS-START -->
+| Platform | Download | Details |
+| --- | --- | --- |
+| **Web (Live)** | [Open uMe Web](https://ume.abdullahalhasnat.workers.dev/) | Runs in modern Chrome, Firefox, Safari 18.2+ |
+| **Android (`.apk`)** | *Pending next workflow build* | Installable demo APK |
+| **Linux (`.deb`)** | *Pending next workflow build* | Ubuntu / Debian native installer (`amd64`) |
+| **Windows (`.msi`)** | *Pending next workflow build* | Windows native installer (`x64`) |
+
+<sub>Download links and file sizes update automatically via GitHub Actions after each build.</sub>
+<!-- UME-DOWNLOADS-END -->
 
 ---
 

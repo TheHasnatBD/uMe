@@ -16,11 +16,11 @@ on:
         type: boolean
         default: false
       build_desktop_linux:
-        description: "Build Desktop (Linux JAR)"
+        description: "Build Desktop (Linux .deb installer)"
         type: boolean
         default: false
       build_desktop_windows:
-        description: "Build Desktop (Windows JAR)"
+        description: "Build Desktop (Windows .msi installer)"
         type: boolean
         default: false
       build_ios:
@@ -39,6 +39,7 @@ concurrency:
 
 env:
   CLOUDFLARE_WORKER_NAME: ume
+  LIVE_WEB_URL: https://ume.abdullahalhasnat.workers.dev/
 
 jobs:
   # ───────────────────────────────────────────────────────────────────────────
@@ -101,7 +102,7 @@ jobs:
           mkdir -p dist-web
           cp -r "$DIST_DIR"/. dist-web/
           # Remove unused TypeScript declarations, source maps, and package metadata
-          # inside vendors/ so Cloudflare Pages Direct Upload accepts it as a pure static site.
+          # inside vendors/ so Cloudflare accepts it as a pure static site.
           find dist-web -type f \( \
             -name '*.ts' -o -name '*.tsx' -o -name '*.mts' -o -name '*.cts' \
             -o -name '*.map' -o -name 'tsconfig*.json' \
@@ -210,10 +211,10 @@ jobs:
           retention-days: 14
 
   # ───────────────────────────────────────────────────────────────────────────
-  # 3. Desktop (Linux) Executable JAR Build
+  # 3. Desktop (Linux) Native .deb Installer Build
   # ───────────────────────────────────────────────────────────────────────────
   desktop-linux:
-    name: Desktop (Linux)
+    name: Desktop (Linux .deb)
     if: github.event_name == 'push' || inputs.build_desktop_linux == true
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -226,6 +227,11 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
+
+      - name: Install Linux packaging tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq fakeroot binutils librsvg2-bin
 
       - name: Cache Kotlin Toolchain
         uses: actions/cache@v4
@@ -250,11 +256,10 @@ jobs:
             printf 'package com.lamidaz.ume.core.config\n\nobject SupabaseCredentials {\n    const val SUPABASE_URL = "%s"\n    const val SUPABASE_ANON_KEY = "%s"\n}\n' "$CLEAN_URL" "$CLEAN_KEY" > "$TARGET"
           fi
 
-      - name: Package desktopApp executable JAR
+      - name: Package desktopApp executable JAR & native .deb
         run: |
           chmod +x ./kotlin
           ./kotlin package -m desktopApp -v release -f executable-jar
-          mkdir -p dist-desktop
           JAR=$(find build/tasks -type f -path '*desktopApp*' -name '*executable*.jar' | head -n 1)
           if [ -z "$JAR" ]; then
             JAR=$(find build/tasks -type f -path '*desktopApp*' -name '*.jar' -printf '%s %p\n' | sort -nr | head -n 1 | cut -d' ' -f2-)
@@ -264,24 +269,64 @@ jobs:
             find build/tasks -name '*.jar' | head -n 30
             exit 1
           fi
-          cp "$JAR" dist-desktop/uMe-desktop-Linux.jar
-          ls -lh dist-desktop
 
-      - name: Upload Desktop (Linux) artifact
+          APP_VERSION="1.0.0"
+          if [[ "${GITHUB_REF_NAME}" =~ ^v([0-9]+\.[0-9]+\.[0-9]+) ]]; then
+            APP_VERSION="${BASH_REMATCH[1]}"
+          fi
+
+          rm -rf jpackage-in dist-desktop-linux
+          mkdir -p jpackage-in dist-desktop-linux
+          cp "$JAR" jpackage-in/uMe-desktop-Linux.jar
+
+          ICON_ARGS=()
+          if command -v rsvg-convert >/dev/null 2>&1 && [ -f files/ume-logo-rounded.svg ]; then
+            rsvg-convert -w 512 -h 512 files/ume-logo-rounded.svg -o jpackage-in-icon.png
+            ICON_ARGS=(--icon jpackage-in-icon.png)
+          elif [ -f androidApp/res/mipmap-xxxhdpi/ic_launcher.png ]; then
+            ICON_ARGS=(--icon androidApp/res/mipmap-xxxhdpi/ic_launcher.png)
+          fi
+
+          jpackage \
+            --type deb \
+            --name uMe \
+            --app-version "$APP_VERSION" \
+            --vendor "uMe" \
+            --description "Connect, share moments, and chat with the people who matter most." \
+            --input jpackage-in \
+            --main-jar uMe-desktop-Linux.jar \
+            --main-class com.lamidaz.ume.MainKt \
+            --java-options "-Dfile.encoding=UTF-8" \
+            --linux-package-name ume \
+            --linux-deb-maintainer "uMe <noreply@ume.app>" \
+            --linux-shortcut \
+            --linux-menu-group "Network;Social" \
+            --dest dist-desktop-linux \
+            "${ICON_ARGS[@]}"
+
+          DEB=$(find dist-desktop-linux -name '*.deb' | head -n 1)
+          if [ -z "$DEB" ]; then
+            echo "::error::jpackage did not produce a .deb file."
+            exit 1
+          fi
+          mv "$DEB" dist-desktop-linux/uMe-linux-amd64.deb
+          ls -lh dist-desktop-linux
+
+      - name: Upload Desktop (Linux .deb) artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ume-desktop-linux-jar
-          path: dist-desktop
+          name: ume-desktop-linux-deb
+          path: dist-desktop-linux/uMe-linux-amd64.deb
           retention-days: 14
 
   # ───────────────────────────────────────────────────────────────────────────
-  # 4. Desktop (Windows) Executable JAR Build
+  # 4. Desktop (Windows) Native .msi Installer Build
   # ───────────────────────────────────────────────────────────────────────────
   desktop-windows:
-    name: Desktop (Windows)
+    name: Desktop (Windows .msi)
     if: github.event_name == 'push' || inputs.build_desktop_windows == true
     runs-on: windows-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -291,6 +336,22 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
+
+      - name: Ensure WiX Toolset is installed (for jpackage .msi)
+        shell: pwsh
+        run: |
+          $wixBin = Get-ChildItem "C:\Program Files (x86)\WiX Toolset*\bin" -Directory -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $wixBin) {
+            choco install wixtoolset -y --no-progress
+            $wixBin = Get-ChildItem "C:\Program Files (x86)\WiX Toolset*\bin" -Directory -ErrorAction SilentlyContinue | Select-Object -First 1
+          }
+          if ($wixBin) {
+            Write-Host "Using WiX Toolset at $($wixBin.FullName)"
+            echo "$($wixBin.FullName)" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          } else {
+            Write-Error "WiX Toolset bin directory not found."
+            exit 1
+          }
 
       - name: Cache Kotlin Toolchain
         uses: actions/cache@v4
@@ -316,11 +377,10 @@ jobs:
             [System.IO.File]::WriteAllText((Join-Path $PWD $target), $content, [System.Text.UTF8Encoding]::new($false))
           }
 
-      - name: Package desktopApp executable JAR
+      - name: Package desktopApp executable JAR & native .msi
         shell: pwsh
         run: |
           .\kotlin.bat package -m desktopApp -v release -f executable-jar
-          New-Item -ItemType Directory -Force -Path dist-desktop | Out-Null
           $jar = Get-ChildItem -Path build/tasks -Recurse -Filter "*.jar" |
             Where-Object { $_.FullName -match "desktopApp" -and $_.Name -match "executable" } |
             Select-Object -First 1
@@ -335,14 +395,61 @@ jobs:
             Get-ChildItem -Path build/tasks -Recurse -Filter "*.jar" | Select-Object -First 30 FullName
             exit 1
           }
-          Copy-Item $jar.FullName "dist-desktop/uMe-desktop-Windows.jar"
-          Get-ChildItem dist-desktop
 
-      - name: Upload Desktop (Windows) artifact
+          $appVersion = "1.0.0"
+          if ($env:GITHUB_REF_NAME -match '^v(\d+\.\d+\.\d+)') {
+            $appVersion = $Matches[1]
+          }
+
+          Remove-Item -Recurse -Force jpackage-in, dist-desktop-windows -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force -Path jpackage-in, dist-desktop-windows | Out-Null
+          Copy-Item $jar.FullName "jpackage-in/uMe-desktop-Windows.jar"
+
+          $iconArgs = @()
+          if (Test-Path "androidApp/res/mipmap-xxxhdpi/ic_launcher.png") {
+            try {
+              if (Get-Command magick -ErrorAction SilentlyContinue) {
+                magick "androidApp/res/mipmap-xxxhdpi/ic_launcher.png" -define icon:auto-resize=256,128,64,48,32,16 "uMe.ico"
+                if (Test-Path "uMe.ico") {
+                  $iconArgs = @("--icon", "uMe.ico")
+                }
+              }
+            } catch {
+              Write-Warning "Could not generate .ico icon; continuing without custom icon."
+            }
+          }
+
+          jpackage `
+            --type msi `
+            --name uMe `
+            --app-version $appVersion `
+            --vendor "uMe" `
+            --description "Connect, share moments, and chat with the people who matter most." `
+            --input jpackage-in `
+            --main-jar uMe-desktop-Windows.jar `
+            --main-class com.lamidaz.ume.MainKt `
+            --java-options "-Dfile.encoding=UTF-8" `
+            --win-per-user-install `
+            --win-dir-chooser `
+            --win-shortcut `
+            --win-menu `
+            --win-upgrade-uuid "9c3a7e12-4b8d-4f6a-9d21-7e5c3a8b4f10" `
+            --dest dist-desktop-windows `
+            @iconArgs
+
+          $msi = Get-ChildItem -Path dist-desktop-windows -Filter "*.msi" | Select-Object -First 1
+          if (-not $msi) {
+            Write-Error "jpackage did not produce an .msi file."
+            exit 1
+          }
+          Move-Item $msi.FullName "dist-desktop-windows/uMe-windows-x64.msi" -Force
+          Get-ChildItem dist-desktop-windows
+
+      - name: Upload Desktop (Windows .msi) artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ume-desktop-windows-jar
-          path: dist-desktop
+          name: ume-desktop-windows-msi
+          path: dist-desktop-windows/uMe-windows-x64.msi
           retention-days: 14
 
   # ───────────────────────────────────────────────────────────────────────────
@@ -387,3 +494,176 @@ jobs:
         run: |
           chmod +x ./kotlin
           ./kotlin build -m iosApp -p iosSimulatorArm64
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # 6. Publish GitHub Release & Auto-Update README.md Download Links
+  # ───────────────────────────────────────────────────────────────────────────
+  publish-release:
+    name: Publish Release & Update README
+    needs: [ web, android, desktop-linux, desktop-windows ]
+    if: >-
+      always() &&
+      github.event_name != 'pull_request' &&
+      (needs.web.result == 'success' ||
+       needs.android.result == 'success' ||
+       needs.desktop-linux.result == 'success' ||
+       needs.desktop-windows.result == 'success')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout default branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 1
+
+      - name: Download built installer artifacts
+        run: echo "Preparing release assets directory"
+
+      - name: Download Android APK
+        if: needs.android.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          name: ume-android-demo-apk
+          path: release-assets
+
+      - name: Download Linux .deb
+        if: needs.desktop-linux.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          name: ume-desktop-linux-deb
+          path: release-assets
+
+      - name: Download Windows .msi
+        if: needs.desktop-windows.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          name: ume-desktop-windows-msi
+          path: release-assets
+
+      - name: Determine release tag
+        id: rel
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            TAG="${GITHUB_REF_NAME}"
+            NAME="uMe ${GITHUB_REF_NAME}"
+          else
+            TAG="latest"
+            NAME="uMe Latest Demo Builds"
+          fi
+          HAS_FILES="false"
+          if [ -d release-assets ] && [ -n "$(ls -A release-assets 2>/dev/null)" ]; then
+            HAS_FILES="true"
+            ls -lh release-assets
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+          echo "has_files=$HAS_FILES" >> "$GITHUB_OUTPUT"
+
+      - name: Publish or update GitHub Release
+        if: steps.rel.outputs.has_files == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.rel.outputs.tag }}
+          name: ${{ steps.rel.outputs.name }}
+          body: |
+            Automated **uMe** builds generated by GitHub Actions.
+
+            - **Live Web App:** ${{ env.LIVE_WEB_URL }}
+            - **Android:** `uMe-demo-debug.apk`
+            - **Linux:** `uMe-linux-amd64.deb`
+            - **Windows:** `uMe-windows-x64.msi`
+          files: release-assets/*
+          make_latest: "true"
+          draft: false
+          prerelease: false
+
+      - name: Update README.md download table
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ steps.rel.outputs.tag }}
+          LIVE_WEB_URL: ${{ env.LIVE_WEB_URL }}
+          REPO: ${{ github.repository }}
+        run: |
+          python3 - <<'PY'
+          import json, os, subprocess, datetime, re
+
+          repo = os.environ["REPO"]
+          tag = os.environ["RELEASE_TAG"]
+          live_web = os.environ["LIVE_WEB_URL"]
+
+          def fetch_release(target_tag):
+              r = subprocess.run(
+                  ["gh", "release", "view", target_tag, "--repo", repo, "--json", "tagName,url,assets"],
+                  capture_output=True, text=True
+              )
+              if r.returncode == 0:
+                  return json.loads(r.stdout)
+              return None
+
+          release = fetch_release(tag) or fetch_release("latest")
+          assets = {}
+          release_url = f"https://github.com/{repo}/releases"
+          display_tag = tag
+          if release:
+              release_url = release.get("url", release_url)
+              display_tag = release.get("tagName", tag)
+              for a in release.get("assets", []):
+                  assets[a["name"]] = a
+
+          def fmt_size(b):
+              if not b:
+                  return ""
+              return f"{b / (1024 * 1024):.1f} MB"
+
+          def row(label, filename, desc):
+              a = assets.get(filename)
+              if a:
+                  url = a["url"]
+                  size = fmt_size(a.get("size", 0))
+                  size_note = f" ({size})" if size else ""
+                  return f"| **{label}** | [Download `{filename}`]({url}){size_note} | {desc} |"
+              return f"| **{label}** | *Not built yet* | {desc} |"
+
+          updated = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+          block = "\n".join([
+              "<!-- UME-DOWNLOADS-START -->",
+              "| Platform | Download | Details |",
+              "| --- | --- | --- |",
+              f"| **Web (Live)** | [Open uMe Web]({live_web}) | Runs in modern Chrome, Firefox, Safari 18.2+ |",
+              row("Android (`.apk`)", "uMe-demo-debug.apk", "Installable demo APK"),
+              row("Linux (`.deb`)", "uMe-linux-amd64.deb", "Ubuntu / Debian native installer (`amd64`)"),
+              row("Windows (`.msi`)", "uMe-windows-x64.msi", "Windows native installer (`x64`)"),
+              "",
+              f"<sub>Latest release: [{display_tag}]({release_url}) • Updated automatically by GitHub Actions on {updated}</sub>",
+              "<!-- UME-DOWNLOADS-END -->",
+          ])
+
+          with open("README.md", "r", encoding="utf-8") as f:
+              content = f.read()
+
+          pattern = re.compile(r"<!-- UME-DOWNLOADS-START -->.*?<!-- UME-DOWNLOADS-END -->", re.DOTALL)
+          if not pattern.search(content):
+              raise SystemExit("Markers not found in README.md")
+
+          new_content = pattern.sub(block, content, count=1)
+          if new_content != content:
+              with open("README.md", "w", encoding="utf-8") as f:
+                  f.write(new_content)
+              print("README.md updated.")
+          else:
+              print("README.md already up to date.")
+          PY
+
+      - name: Commit & push updated README.md
+        run: |
+          if git diff --quiet README.md; then
+            echo "No changes to README.md."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add README.md
+          git commit -m "docs: update auto-generated download links [skip ci]"
+          git push origin "HEAD:${{ github.event.repository.default_branch }}"
