@@ -8,7 +8,7 @@ on:
         type: boolean
         default: true
       deploy_web:
-        description: "Deploy Web to Cloudflare Pages"
+        description: "Deploy Web to Cloudflare Workers (Static Assets)"
         type: boolean
         default: true
       build_android:
@@ -38,11 +38,11 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  CLOUDFLARE_PROJECT_NAME: ume-web
+  CLOUDFLARE_WORKER_NAME: ume
 
 jobs:
   # ───────────────────────────────────────────────────────────────────────────
-  # 1. Web (Kotlin/Wasm) Release Build + Cloudflare Pages Deploy
+  # 1. Web (Kotlin/Wasm) Release Build + Cloudflare Workers Deploy
   # ───────────────────────────────────────────────────────────────────────────
   web:
     name: Web (Wasm)
@@ -89,7 +89,7 @@ jobs:
           chmod +x ./kotlin
           ./kotlin build -m webApp -v release
 
-      - name: Prepare Cloudflare Pages bundle
+      - name: Prepare Cloudflare bundle
         run: |
           DIST_DIR=$(find build/tasks -maxdepth 1 -type d -name '*_buildWasmJsAppWasmJsRelease' | head -n 1)
           if [ -z "$DIST_DIR" ] || [ ! -f "$DIST_DIR/index.html" ]; then
@@ -123,7 +123,7 @@ jobs:
           path: dist-web
           retention-days: 14
 
-      - name: Deploy to Cloudflare Pages
+      - name: Deploy to Cloudflare Workers (Static Assets)
         if: github.event_name == 'push' || inputs.deploy_web == true
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -131,17 +131,14 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
         run: |
           if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
-            echo "Skipping Cloudflare Pages deploy: CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID secrets are not set yet."
+            echo "Skipping Cloudflare deploy: CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID secrets are not set yet."
             exit 0
           fi
           if [ -z "$SUPABASE_URL" ]; then
-            echo "::warning::Skipping Cloudflare Pages deploy because SUPABASE_URL secret is not set."
+            echo "::warning::Skipping Cloudflare deploy because SUPABASE_URL secret is not set."
             exit 0
           fi
-          npx --yes wrangler@3 pages deploy dist-web \
-            --project-name="${{ env.CLOUDFLARE_PROJECT_NAME }}" \
-            --branch="${GITHUB_REF_NAME}" \
-            --commit-dirty=true
+          npx --yes wrangler@4 deploy --config wrangler.jsonc
 
   # ───────────────────────────────────────────────────────────────────────────
   # 2. Android Demo APK Build
