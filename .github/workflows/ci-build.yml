@@ -100,6 +100,17 @@ jobs:
           rm -rf dist-web
           mkdir -p dist-web
           cp -r "$DIST_DIR"/. dist-web/
+          # Remove unused TypeScript declarations, source maps, and package metadata
+          # inside vendors/ so Cloudflare Pages Direct Upload accepts it as a pure static site.
+          find dist-web -type f \( \
+            -name '*.ts' -o -name '*.tsx' -o -name '*.mts' -o -name '*.cts' \
+            -o -name '*.map' -o -name 'tsconfig*.json' \
+          \) -delete
+          if [ -d dist-web/vendors ]; then
+            find dist-web/vendors -type f \( \
+              -name 'package.json' -o -name 'bower.json' -o -name '*.md' \
+            \) -delete
+          fi
           if [ -f webApp/resources/_headers ]; then
             cp webApp/resources/_headers dist-web/_headers
           fi
