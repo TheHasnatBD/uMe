@@ -8,8 +8,6 @@ import kotlinx.browser.window
 import org.w3c.dom.events.KeyboardEvent
 
 fun main() {
-    document.getElementById("loading-indicator")?.remove()
-
     // NOTE: We intentionally do NOT block the browser's "contextmenu" event so
     // native right-click Copy / Paste / Inspect / Reload always work on Web.
 
@@ -43,5 +41,16 @@ fun main() {
 
     ComposeViewport {
         App()
+    }
+
+    // Remove the HTML splash after the first animation frame so mobile browsers
+    // don't flash a blank white frame while Compose/Skiko finishes mounting.
+    window.requestAnimationFrame {
+        val splash = document.getElementById("loading-indicator")
+        splash?.classList?.add("splash-hidden")
+        window.setTimeout({
+            document.getElementById("loading-indicator")?.remove()
+            null
+        }, 200)
     }
 }

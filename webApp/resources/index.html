@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <meta name="theme-color" content="#8c52ff">
     <title>uMe</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg">
@@ -16,6 +16,85 @@
         </div>
         <div class="splash-ring"></div>
     </div>
+
+    <div id="ume-error-overlay" role="alert" aria-live="polite">
+        <div class="ume-error-card">
+            <img src="/favicon.svg" alt="uMe" width="52" height="52" style="border-radius: 14px;">
+            <h2 id="ume-error-title">Couldn't load uMe</h2>
+            <p id="ume-error-message">Please open this link in the latest Chrome, Firefox, or Safari (18.2+) browser.</p>
+            <div id="ume-error-detail" class="ume-error-detail"></div>
+            <button type="button" class="ume-error-btn" onclick="location.reload()">Reload</button>
+        </div>
+    </div>
+
+    <script>
+        (function () {
+            var shown = false;
+
+            function showError(title, message, detail) {
+                if (shown) return;
+                shown = true;
+
+                var splash = document.getElementById("loading-indicator");
+                if (splash) splash.remove();
+
+                var overlay = document.getElementById("ume-error-overlay");
+                var titleEl = document.getElementById("ume-error-title");
+                var msgEl = document.getElementById("ume-error-message");
+                var detailEl = document.getElementById("ume-error-detail");
+
+                if (titleEl && title) titleEl.textContent = title;
+                if (msgEl && message) msgEl.textContent = message;
+                if (detailEl) {
+                    var info = (detail ? detail + "\n\n" : "") +
+                        "Browser: " + navigator.userAgent + "\n" +
+                        "Viewport: " + window.innerWidth + "x" + window.innerHeight +
+                        " (DPR " + (window.devicePixelRatio || 1) + ")";
+                    detailEl.textContent = info;
+                }
+                if (overlay) overlay.classList.add("visible");
+            }
+
+            window.__umeShowError = showError;
+
+            window.addEventListener("error", function (event) {
+                var err = event.error;
+                var detail = err && (err.stack || err.message) ? (err.stack || err.message) : (event.message || "Unknown script error");
+                showError(
+                    "Couldn't load uMe",
+                    "Your browser hit an error while starting the app.",
+                    String(detail)
+                );
+            });
+
+            window.addEventListener("unhandledrejection", function (event) {
+                var reason = event.reason;
+                var detail = reason && (reason.stack || reason.message) ? (reason.stack || reason.message) : String(reason || "Unhandled promise rejection");
+                showError(
+                    "Couldn't load uMe",
+                    "Your browser could not finish loading the app. Try latest Chrome or Safari 18.2+.",
+                    String(detail)
+                );
+            });
+
+            document.addEventListener("webglcontextlost", function () {
+                showError(
+                    "Graphics context lost",
+                    "Your mobile browser released the WebGL graphics context. Please reload the page.",
+                    "webglcontextlost"
+                );
+            }, true);
+
+            if (typeof WebAssembly !== "object") {
+                showError(
+                    "Browser not supported",
+                    "This browser does not support WebAssembly. Please open uMe in the latest Chrome, Firefox, or Safari.",
+                    "WebAssembly unavailable"
+                );
+            }
+        })();
+    </script>
+
     {{kotlin.scripts}}
 </body>
 </html>
