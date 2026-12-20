@@ -1,0 +1,11 @@
+product: wasm-js/app
+
+dependencies:
+  - //shared
+  - $compose.ui
+  - $libs.kotlinx.datetime
+  - $libs.kotlinx.serialization.json
+  - $libs.supabase.auth
+
+settings:
+  compose: enabled

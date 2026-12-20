@@ -1,0 +1,45 @@
+# Build outputs & cache
+build/
+.kotlin/
+.gradle/
+bin/
+out/
+captures/
+*.iml
+
+# IDE & Project settings
+.idea/
+.vscode/
+*.ipr
+*.iws
+
+# OS Generated Files
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+
+# Secrets & Local Configuration
+.env
+.env.*
+!.env.example
+secrets.properties
+**/secrets.properties
+local.properties
+shared/src/com/lamidaz/ume/core/config/SupabaseCredentials.kt
+!shared/src/com/lamidaz/ume/core/config/SupabaseCredentials.kt.example
+google-services.json
+GoogleService-Info.plist
+
+# Xcode / iOS
+**/module.xcodeproj/*
+!**/module.xcodeproj/project.pbxproj
+!**/module.xcodeproj/xcshareddata/
+!**/module.xcodeproj/project.xcworkspace/
+**/xcshareddata/WorkspaceSettings.xcsettings
+xcuserdata/
+DerivedData/
+*.moved-aside

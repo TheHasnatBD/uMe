@@ -1,0 +1,13 @@
+product: jvm/app
+
+dependencies:
+  - //shared
+  - $compose.ui
+  - $compose.preview
+  - $libs.kotlinx.coroutines.swing
+  - $libs.logback.classic
+
+settings:
+  compose: enabled
+  jvm:
+    mainClass: com.lamidaz.ume.MainKt
